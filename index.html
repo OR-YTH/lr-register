@@ -386,10 +386,10 @@ let ioMsg='',preview=null;
 function renderIO(){const months=[...new Set(rows.map(d=>d.deliver_date.slice(0,7)))].sort().reverse();
   $('#v-io').innerHTML=`<div class="panel"><h2>ส่งออก Excel (หน้าตาเหมือนชีตเดิม 45 คอลัมน์)</h2><div class="bar"><select id="exm"><option value="fy">ทั้งปีงบ ${fyOf(todayISO())}</option><option value="all">ทุกเดือนที่มีข้อมูล</option>${months.map(m=>`<option value="${m}">${TH_M[+m.slice(5)-1]} ${+m.slice(0,4)+543}</option>`).join('')}</select>
     <button class="btn" id="exp">⬇ ดาวน์โหลด .xlsx</button></div><p class="muted">1 แท็บต่อเดือน · แฝดเป็นแถวต่อกัน (TwinA/TwinB) · วางต่อใน Google Sheets เดิมได้</p></div>
-   <div class="panel"><h2>นำเข้าจากชีตเดิม</h2><p>Google Sheets → <b>ไฟล์ → ดาวน์โหลด → Microsoft Excel (.xlsx)</b> แล้วเลือกไฟล์ที่นี่ ระบบจะอ่านทุกแท็บที่ชื่อมีเดือนและปี พ.ศ. แล้วให้ตรวจก่อนบันทึก</p>
+   <div class="panel"><h2>นำเข้าจากชีตเดิม</h2><p>กด <b>ดึงข้อมูลจากชีตเดิม</b> ระบบจะอ่านทุกแท็บรายเดือนของชีต ทะเบียนคลอดLRYTH จาก Google Drive โดยตรง แล้วให้ตรวจจำนวนก่อนบันทึก</p>
     <p class="muted">นำเข้าซ้ำได้ รายการที่มีแล้ว (HN แม่เดียวกันภายใน 30 วัน) จะถูกข้าม</p>
-    ${can('admin')?'<div class="bar"><input type="file" id="xf" accept=".xlsx"></div>':'<p class="muted">เฉพาะผู้ดูแลระบบ</p>'}<div id="pv">${ioMsg}</div></div>`;
-  $('#exp').onclick=exportXlsx;const xf=$('#xf');if(xf)xf.onchange=e=>readXlsx(e.target.files[0]);if(preview)showPreview()}
+    ${can('admin')?'<div class="bar"><button class="btn" id="pull">ดึงข้อมูลจากชีตเดิม (ทะเบียนคลอดLRYTH)</button><span class="muted">หรือเลือกไฟล์ .xlsx</span><input type="file" id="xf" accept=".xlsx"></div>':'<p class="muted">เฉพาะผู้ดูแลระบบ</p>'}<div id="pv">${ioMsg}</div></div>`;
+  $('#exp').onclick=exportXlsx;const xf=$('#xf');if(xf)xf.onchange=e=>readXlsx(e.target.files[0]);const pl=$('#pull');if(pl)pl.onclick=readOldSheet;if(preview)showPreview()}
 async function exportXlsx(){if(!window.XLSX){toast('โหลดตัวสร้าง Excel ไม่สำเร็จ');return}const v=$('#exm').value,all=withSeq();
   const list=v==='all'?all:v==='fy'?all.filter(d=>fyOf(d.deliver_date)===fyOf(todayISO())):all.filter(d=>d.deliver_date.startsWith(v));
   if(!list.length){toast('ไม่มีข้อมูลในช่วงนี้');return}const wb=XLSX.utils.book_new(),by={};list.forEach(d=>(by[d.deliver_date.slice(0,7)]??=[]).push(d));
@@ -428,15 +428,21 @@ function dayOf(v,ym){const t=String(v??'').trim();if(!t)return null;let y,m,d;
     if(ym&&b===ym[1])[d,m]=[a,b];else if(ym&&a===ym[1])[m,d]=[a,b];else[d,m]=[a,b]}
   else if(/^\d{1,2}(\.0+)?$/.test(t)&&ym){d=+t;[y,m]=ym}else return null;
   const x=new Date(y,m-1,d);return x.getMonth()===m-1&&d>=1?`${y}-${pad(m)}-${pad(d)}`:null}
+/* แปลงตาราง (แถว × คอลัมน์ ข้อความตามที่แสดง) ของแต่ละแท็บ → รายการการคลอด */
+function parseTabs(tabs){const sheets=[];
+  for(const{name,rows:a}of tabs){const ym=sheetYM(name);const hi=a.slice(0,6).findIndex(r=>r.some(c=>key(c)==='hnแม่'));if(hi<0)continue;
+    const cols=mapHead(a[hi]);const items=[],errors=[];
+    a.slice(hi+1).forEach((r,j)=>{const rec={};for(const[i,f]of Object.entries(cols))rec[f]=r[i];if(!Object.values(rec).some(v=>clean(v)))return;const[d,inf]=toRec(rec);
+      if(!d.mother_hn&&!d.mother_name){if(inf&&items.length)items[items.length-1].infants.push(inf);return}
+      const dd=dayOf(rec.day,ym);
+      if(!dd){errors.push(`แถว ${hi+j+2}: อ่านวันที่ไม่ได้`);return}d.deliver_date=dd;items.push({...d,infants:inf?[inf]:[]})});sheets.push({name,items,errors})}
+  return sheets}
 async function readXlsx(file){if(!file)return;if(!window.XLSX){toast('โหลดตัวอ่าน Excel ไม่สำเร็จ');return}$('#pv').textContent='กำลังอ่านไฟล์…';
-  try{const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:false});const sheets=[];
-    for(const name of wb.SheetNames){const ym=sheetYM(name);const a=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:false,defval:null});const hi=a.slice(0,6).findIndex(r=>r.some(c=>key(c)==='hnแม่'));if(hi<0)continue;
-      const cols=mapHead(a[hi]);const items=[],errors=[];
-      a.slice(hi+1).forEach((r,j)=>{const rec={};for(const[i,f]of Object.entries(cols))rec[f]=r[i];if(!Object.values(rec).some(v=>clean(v)))return;const[d,inf]=toRec(rec);
-        if(!d.mother_hn&&!d.mother_name){if(inf&&items.length)items[items.length-1].infants.push(inf);return}
-        const dd=dayOf(rec.day,ym);
-        if(!dd){errors.push(`แถว ${hi+j+2}: อ่านวันที่ไม่ได้`);return}d.deliver_date=dd;items.push({...d,infants:inf?[inf]:[]})});sheets.push({name,items,errors})}
-    preview=sheets;ioMsg='';showPreview()}catch(e){$('#pv').textContent='อ่านไฟล์ไม่ได้: '+e.message}}
+  try{const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:false});
+    preview=parseTabs(wb.SheetNames.map(name=>({name,rows:XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:false,defval:null})})));ioMsg='';showPreview()}
+  catch(e){$('#pv').textContent='อ่านไฟล์ไม่ได้: '+e.message}}
+async function readOldSheet(){const pv=$('#pv');pv.textContent='กำลังดึงข้อมูลจากชีตเดิม… (อาจใช้เวลา 10–30 วินาที)';const b=$('#pull');if(b)b.disabled=true;
+  try{const j=await api('read_old');preview=parseTabs(j.tabs);ioMsg='';showPreview()}catch(e){pv.textContent='ดึงข้อมูลไม่สำเร็จ: '+e.message}if(b)b.disabled=false}
 const isDup=(d,pool)=>pool.some(x=>x.mother_hn&&x.mother_hn===d.mother_hn&&Math.abs(new Date(x.deliver_date)-new Date(d.deliver_date))<=30*864e5);
 function showPreview(){const pv=$('#pv');if(!preview.length){pv.innerHTML='<p class="muted">ไม่พบแท็บที่มีหัวคอลัมน์ “HNแม่”</p>';return}
   const st=preview.map(s=>({...s,add:s.items.filter(d=>!isDup(d,rows)).length}));const tot=st.reduce((a,s)=>a+s.add,0);

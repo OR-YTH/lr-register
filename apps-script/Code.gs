@@ -17,7 +17,9 @@
  * แก้โค้ดแล้วต้อง "จัดการการทำให้ใช้งานได้ → แก้ไข → เวอร์ชันใหม่" URL เดิมจึงเห็นโค้ดใหม่
  */
 
-var APP_VERSION = '1.0.0';
+var APP_VERSION = '1.1.0';
+/** ชีตทะเบียนเดิม (ทะเบียนคลอดLRYTH) — ปุ่ม "ดึงข้อมูลจากชีตเดิม" อ่านจากไฟล์นี้ บัญชีที่ติดตั้งสคริปต์ต้องเปิดไฟล์นี้ได้ */
+var OLD_SHEET_ID = '1k7E_GxXUf1gPKddDQY54D7KZgen6Fg35eSd-kNw0wfI';
 var DB_NAME = 'LR Register — ฐานข้อมูลทะเบียนคลอด';
 var BACKUP_FOLDER = 'LR Register — สำรองข้อมูล';
 var BACKUP_KEEP = 30;          // เก็บไฟล์สำรองล่าสุดกี่ชุด
@@ -207,6 +209,17 @@ var ACTIONS = {
     var k = Math.min(n, 200);
     var v = sh.getRange(sh.getLastRow() - k + 1, 1, k, A_HEAD.length).getValues().reverse();
     return { log: v.map(function (x) { return { at: String(x[0]), username: x[1], action: x[2], detail: x[3] }; }) };
+  } },
+  read_old: { role: 'admin', run: function (r, u) {
+    var ss;
+    try { ss = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('OLD_SHEET_ID') || OLD_SHEET_ID); }
+    catch (e) { return { ok: false, error: 'บัญชีที่ติดตั้งสคริปต์เปิดชีตเดิมไม่ได้ — แชร์ชีต ทะเบียนคลอดLRYTH ให้บัญชีนี้ก่อน' }; }
+    var tabs = ss.getSheets().map(function (sh) {
+      var lr = sh.getLastRow(), lc = Math.min(sh.getLastColumn(), 60);
+      return { name: sh.getName(), rows: lr && lc ? sh.getRange(1, 1, lr, lc).getDisplayValues() : [] };
+    });
+    log_(u.username, 'read_old', ss.getName() + ' ' + tabs.length + ' แท็บ');
+    return { tabs: tabs };
   } },
   backup_now: { role: 'admin', run: function (r, u) {
     var f = backup_('manual');
