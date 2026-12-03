@@ -410,15 +410,16 @@ const RES={n:'Neg',neg:'Neg',negative:'Neg',nr:'Neg',p:'Pos',pos:'Pos',positive:
 const yn=v=>{v=clean(v);if(!v)return null;const s=String(v).toUpperCase();return s[0]==='Y'?'Y':s[0]==='N'?'N':v};
 function mapHead(r){const out={};let p=0;r.forEach((h,i)=>{const k=key(h);if(!k)return;for(const[pat,f]of HMAP){if(EXACT.has(pat)?k===pat:k.startsWith(pat)){let ff=f;if(f==='p')ff=++p===1?'p_term':'p_preterm';if(!Object.values(out).includes(ff))out[i]=ff;break}}});return out}
 function sheetYM(t){t=String(t).replace(/\s+/g,'');const i=TH_M.findIndex(m=>t.includes(m)),y=t.match(/25\d\d/);return i>=0&&y?[+y[0]-543,i+1]:null}
+const hnOf=v=>{const t=clean(v);if(!t)return null;if(/^\d+$/.test(t))return t;const m=t.match(/\d{5,}/);return m?m[0]:t};
 function toRec(r){const[mode,per,orig]=splitLabor(clean(r.labor));const vis=String(clean(r.anc_visits)||'').match(/\d+/g)||[];const ap=String(clean(r.apgar)||'').split(/[-\/,\s]+/).filter(Boolean).map(int).map(v=>v!=null&&v>=0&&v<=10?v:null);
-  const d={mother_hn:clean(r.mother_hn),mother_name:clean(r.mother_name),husband_name:clean(r.husband_name),age:int(clean(r.age)),ga:normGA(clean(r.ga)),g:int(clean(r.g)),p_term:int(clean(r.p_term)),p_preterm:int(clean(r.p_preterm)),
+  const d={mother_hn:hnOf(r.mother_hn),mother_name:clean(r.mother_name),husband_name:clean(r.husband_name),age:int(clean(r.age)),ga:normGA(clean(r.ga)),g:int(clean(r.g)),p_term:int(clean(r.p_term)),p_preterm:int(clean(r.p_preterm)),
     a:int(clean(r.a)),l:int(clean(r.l)),anc_place:clean(r.anc_place),anc_first_ga:normGA(clean(r.anc_first_ga)),anc_visits_std:vis[0]?+vis[0]:null,anc_visits_total:vis[1]?+vis[1]:null,anc_quality:clean(r.anc_quality),
     special_anc:yn(r.special_anc),lab1:clean(r.lab1),lab2:clean(r.lab2),hct1:clean(r.hct1),hct2:clean(r.hct2),hct_lr:clean(r.hct_lr),mcv:clean(r.mcv),dcip:res(r.dcip),hiv:res(r.hiv),hbsag:res(r.hbsag),
     addr:clean(r.addr),tambon:clean(r.tambon),amphoe:clean(r.amphoe),province:clean(r.province),right_:clean(r.right_),atk:clean(r.atk),covid_vac:clean(r.covid_vac),risk:clean(r.risk)==='-'?null:clean(r.risk),
     labor_mode:mode,perineum:per,labor_text:orig,partograph:yn(r.partograph),note:clean(r.note)};
   for(const k of['lab1','lab2'])if(d[k]&&/^[YN]$/i.test(String(d[k]).replace(/[์\s]/g,'')))d[k]=String(d[k]).replace(/[์\s]/g,'').toUpperCase();
   const sx=clean(r.sex),SX={m:'ชาย',male:'ชาย',f:'หญิง',female:'หญิง'};const bw=int(clean(r.bw));
-  const i={hn:clean(r.inf_hn),name:(clean(r.inf_name)||'').replace(/^twin\s*[a-d]\s*/i,'').trim()||null,birth_time:normTime(r.birth_time instanceof Date?r.birth_time:clean(r.birth_time)),sex:sx?SX[String(sx).toLowerCase()]||sx:null,outcome:'มีชีพ',
+  const i={hn:hnOf(r.inf_hn),name:(clean(r.inf_name)||'').replace(/^twin\s*[a-d]\s*/i,'').trim()||null,birth_time:normTime(r.birth_time instanceof Date?r.birth_time:clean(r.birth_time)),sex:sx?SX[String(sx).toLowerCase()]||sx:null,outcome:'มีชีพ',
     apgar1:ap[0]??null,apgar5:ap[1]??null,apgar10:ap[2]??null,bw:bw!=null&&bw>=200&&bw<=7000?bw:null,attendant:clean(r.attendant)?.replace(/^คุณ\s*/,'')||null};
   return[d,Object.entries(i).some(([k,v])=>v&&k!=='outcome')?i:null]}
 /* วันที่: ช่อง Date เป็นเลขวัน (1–31) หรือวันที่เต็ม 1/10/2026 · 2026-10-01 · 10/1/26 (เลือกส่วนที่ตรงกับเดือนของแท็บ) */
@@ -431,11 +432,17 @@ function dayOf(v,ym){const t=String(v??'').trim();if(!t)return null;let y,m,d;
 /* แปลงตาราง (แถว × คอลัมน์ ข้อความตามที่แสดง) ของแต่ละแท็บ → รายการการคลอด */
 function parseTabs(tabs){const sheets=[];
   for(const{name,rows:a}of tabs){const ym=sheetYM(name);const hi=a.slice(0,6).findIndex(r=>r.some(c=>key(c)==='hnแม่'));if(hi<0)continue;
-    const cols=mapHead(a[hi]);const items=[],errors=[];
+    const cols=mapHead(a[hi]);if(!Object.values(cols).includes('day')&&!(0 in cols))cols[0]='day';   // หัวคอลัมน์ Date พิมพ์เพี้ยน → ใช้คอลัมน์แรก
+    const items=[],errors=[];
     a.slice(hi+1).forEach((r,j)=>{const rec={};for(const[i,f]of Object.entries(cols))rec[f]=r[i];if(!Object.values(rec).some(v=>clean(v)))return;const[d,inf]=toRec(rec);
-      if(!d.mother_hn&&!d.mother_name){if(inf&&items.length)items[items.length-1].infants.push(inf);return}
+      const prev=items[items.length-1],row=hi+j+2,noDay=!clean(rec.day);
+      // แฝด: แถวที่ไม่มี HN แม่ หรือ HN แม่ซ้ำแถวก่อนโดยไม่มีวันที่ → ทารกคนถัดไปของการคลอดเดิม
+      if(prev&&inf&&((!d.mother_hn&&!d.mother_name)||(noDay&&d.mother_hn&&d.mother_hn===prev.mother_hn))){prev.infants.push(inf);return}
+      if(!d.mother_hn&&!d.mother_name)return;
+      if(noDay){errors.push(`แถว ${row}: ไม่มีวันที่ — ข้าม (ถ้าเป็นการคลอดจริง ให้ใส่วันที่ในชีตแล้วดึงใหม่)`);return}
       const dd=dayOf(rec.day,ym);
-      if(!dd){errors.push(`แถว ${hi+j+2}: อ่านวันที่ไม่ได้`);return}d.deliver_date=dd;items.push({...d,infants:inf?[inf]:[]})});sheets.push({name,items,errors})}
+      if(!dd){errors.push(`แถว ${row}: วันที่ “${clean(rec.day)}” ไม่มีในเดือนนี้ — แก้ในชีตแล้วดึงใหม่`);return}
+      d.deliver_date=dd;items.push({...d,infants:inf?[inf]:[]})});sheets.push({name,items,errors})}
   return sheets}
 async function readXlsx(file){if(!file)return;if(!window.XLSX){toast('โหลดตัวอ่าน Excel ไม่สำเร็จ');return}$('#pv').textContent='กำลังอ่านไฟล์…';
   try{const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:false});
@@ -451,7 +458,8 @@ function showPreview(){const pv=$('#pv');if(!preview.length){pv.innerHTML='<p cl
   $('#cancel').onclick=()=>{preview=null;renderIO()};
   $('#commit').onclick=async()=>{const b=$('#commit');b.disabled=true;let n=0;const pool=[...rows];
     const todo=[];for(const s of preview)for(const d of s.items){if(isDup(d,pool))continue;const doc={...d,id:uid(),source:'import:'+s.name};pool.push(doc);todo.push(doc)}
-    try{for(let k=0;k<todo.length;k+=100){const j=await api('import',{docs:todo.slice(k,k+100)});n+=j.added;b.textContent=`กำลังบันทึก ${n}/${tot}…`}
+    const send=async part=>{try{return await api('import',{docs:part})}catch(e){if(!/ล็อก|lock/i.test(e.message))throw e;await new Promise(r=>setTimeout(r,4000));return api('import',{docs:part})}};
+    try{for(let k=0;k<todo.length;k+=60){const j=await send(todo.slice(k,k+60));n+=j.added;b.textContent=`กำลังบันทึก ${n}/${tot}…`}
       ioMsg=`<p>นำเข้าแล้ว ${n} ราย</p>`}catch(e){ioMsg=`<p class="flag">หยุดที่ ${n} ราย: ${esc(e.message)}</p>`}preview=null;await loadAll(true);renderIO();toast('นำเข้าแล้ว '+n+' ราย')}}
 
 /* ---------- account / admin ---------- */

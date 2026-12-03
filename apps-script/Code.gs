@@ -17,7 +17,7 @@
  * แก้โค้ดแล้วต้อง "จัดการการทำให้ใช้งานได้ → แก้ไข → เวอร์ชันใหม่" URL เดิมจึงเห็นโค้ดใหม่
  */
 
-var APP_VERSION = '1.1.0';
+var APP_VERSION = '1.2.0';
 /** ชีตทะเบียนเดิม (ทะเบียนคลอดLRYTH) — ปุ่ม "ดึงข้อมูลจากชีตเดิม" อ่านจากไฟล์นี้ บัญชีที่ติดตั้งสคริปต์ต้องเปิดไฟล์นี้ได้ */
 var OLD_SHEET_ID = '1k7E_GxXUf1gPKddDQY54D7KZgen6Fg35eSd-kNw0wfI';
 var DB_NAME = 'LR Register — ฐานข้อมูลทะเบียนคลอด';
@@ -157,11 +157,7 @@ var ACTIONS = {
   import: { role: 'admin', run: function (r, u) {
     var docs = r.docs || [];
     if (docs.length > 200) return { ok: false, error: 'ส่งครั้งละไม่เกิน 200 ราย' };
-    var n = withLock_(function () {
-      var c = 0;
-      docs.forEach(function (d) { if (!validate_(d)) { upsert_(d, u, d.source || 'import'); c++; } });
-      return c;
-    });
+    var n = withLock_(function () { return bulkInsert_(docs.filter(function (d) { return !validate_(d); }), u); });
     log_(u.username, 'import', n + ' ราย');
     return { added: n };
   } },
@@ -310,6 +306,29 @@ function upsert_(d, u, source) {
   return { doc: out, created: !old };
 }
 
+/** นำเข้าหลายรายการในครั้งเดียว (เขียนชีตครั้งเดียว · เร็วกว่าบันทึกทีละแถวมาก) · id ที่มีอยู่แล้วจะถูกข้าม */
+function bulkInsert_(docs, u) {
+  if (!docs.length) return 0;
+  var sh = sheet_('deliveries');
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  var have = {};
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 1).getDisplayValues().forEach(function (x) { have[x[0]] = 1; });
+  var now = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss");
+  var out = [];
+  docs.forEach(function (d) {
+    var id = d.id && /^[A-Za-z0-9_-]{4,40}$/.test(d.id) ? d.id : 'd' + Utilities.getUuid().replace(/-/g, '').slice(0, 14);
+    if (have[id]) return;
+    have[id] = 1;
+    var rec = { id: id, source: String(d.source || 'import').slice(0, 80), created_by: u.username, created_at: now,
+      updated_by: u.username, updated_at: now, deleted: '',
+      infants_json: JSON.stringify((d.infants || []).slice(0, 6)) };
+    DELIVERY_FIELDS.forEach(function (k) { rec[k] = d[k] === null || d[k] === undefined ? '' : String(d[k]).slice(0, 5000); });
+    out.push(head.map(function (h) { return rec[h] !== undefined ? rec[h] : ''; }));
+  });
+  if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, head.length).setNumberFormat('@').setValues(out);
+  return out.length;
+}
+
 function setDeleted_(id, flag, u) {
   var sh = sheet_('deliveries'), row = findRow_(sh, id);
   if (!row) return false;
@@ -322,7 +341,7 @@ function setDeleted_(id, flag, u) {
 
 function withLock_(fn) {
   var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(28000);
   try { return fn(); } finally { lock.releaseLock(); }
 }
 
