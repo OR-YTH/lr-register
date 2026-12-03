@@ -160,7 +160,7 @@ const int=v=>{const f=num(v);return f==null?null:Math.round(f)};
 const gaW=v=>{const m=String(v??'').match(/^\s*(\d{1,2})\s*(?:\+\s*(\d))?/);if(!m)return null;const w=+m[1];return w<4||w>45?null:w+(m[2]?+m[2]/7:0)};
 const normGA=v=>{if(!v)return null;const m=String(v).match(/^\s*(\d{1,2})\s*(?:\+\s*(\d))?\s*$/);return m?m[1]+(m[2]?'+'+m[2]:''):String(v).trim()};
 const normTime=v=>{if(v==null||v==='')return null;if(v instanceof Date)return pad(v.getHours())+':'+pad(v.getMinutes());let s=String(v).trim(),h,mi,m;
-  if(typeof v==='number'&&v<1){const t=Math.round(v*1440);return pad(Math.floor(t/60))+':'+pad(t%60)}
+  if((typeof v==='number'||/^0?\.\d{3,}$/.test(s))&&+v>0&&+v<1){const t=Math.round(+v*1440);return pad(Math.floor(t/60))+':'+pad(t%60)}
   if(m=s.match(/^(\d{1,2})[.:](\d{1,2})$/)){h=+m[1];mi=m[2].length==1?+(m[2]+'0'):+m[2]}else if(m=s.match(/^(\d{3,4})$/)){h=+s.slice(0,-2);mi=+s.slice(-2)}else return s;
   return h>23||mi>59?s:pad(h)+':'+pad(mi)};
 const group=d=>{if(GROUP[d.labor_mode])return GROUP[d.labor_mode];const s=String(d.labor_text||'').replace(/\s+/g,'').toUpperCase();if(!s)return null;
@@ -404,13 +404,13 @@ const HMAP=[['date','day'],['hnแม่','mother_hn'],['hnลูก','inf_hn'],
   ['typeoflabor','labor'],['time','birth_time'],['sex','sex'],['apgar','apgar'],['bw','bw'],['ผู้ทำคลอด','attendant'],['ฝากพิเศษ','special_anc'],['partograph','partograph'],['หมายเหตุ','note']];
 const EXACT=new Set(['date','g','p','a','l','ga','age','sex','bw','time','mcv','hiv','dcip','risk','apgar']);
 const key=h=>String(h??'').replace(/\s+/g,'').toLowerCase();
-const clean=v=>{if(v==null)return null;if(v instanceof Date)return v;if(typeof v==='number')return Number.isInteger(v)?String(v):String(v);
+const clean=v=>{if(v==null)return null;if(v instanceof Date)return `${v.getDate()}/${v.getMonth()+1}/${v.getFullYear()}`;if(typeof v==='number')return Number.isInteger(v)?String(v):String(v);
   const s=String(v).replace(/\t|\r/g,' ').replace(/([ัิ-ฺ็-๎])\1+/g,'$1').replace(/[  ]+/g,' ').trim();return s||null};
 const RES={n:'Neg',neg:'Neg',negative:'Neg',nr:'Neg',p:'Pos',pos:'Pos',positive:'Pos'};const res=v=>{v=clean(v);return v?RES[String(v).toLowerCase()]||v:null};
 const yn=v=>{v=clean(v);if(!v)return null;const s=String(v).toUpperCase();return s[0]==='Y'?'Y':s[0]==='N'?'N':v};
 function mapHead(r){const out={};let p=0;r.forEach((h,i)=>{const k=key(h);if(!k)return;for(const[pat,f]of HMAP){if(EXACT.has(pat)?k===pat:k.startsWith(pat)){let ff=f;if(f==='p')ff=++p===1?'p_term':'p_preterm';if(!Object.values(out).includes(ff))out[i]=ff;break}}});return out}
 function sheetYM(t){t=String(t).replace(/\s+/g,'');const i=TH_M.findIndex(m=>t.includes(m)),y=t.match(/25\d\d/);return i>=0&&y?[+y[0]-543,i+1]:null}
-function toRec(r){const[mode,per,orig]=splitLabor(clean(r.labor));const vis=(clean(r.anc_visits)||'').match(/\d+/g)||[];const ap=(clean(r.apgar)||'').split(/[-\/,\s]+/).filter(Boolean).map(int).map(v=>v!=null&&v>=0&&v<=10?v:null);
+function toRec(r){const[mode,per,orig]=splitLabor(clean(r.labor));const vis=String(clean(r.anc_visits)||'').match(/\d+/g)||[];const ap=String(clean(r.apgar)||'').split(/[-\/,\s]+/).filter(Boolean).map(int).map(v=>v!=null&&v>=0&&v<=10?v:null);
   const d={mother_hn:clean(r.mother_hn),mother_name:clean(r.mother_name),husband_name:clean(r.husband_name),age:int(clean(r.age)),ga:normGA(clean(r.ga)),g:int(clean(r.g)),p_term:int(clean(r.p_term)),p_preterm:int(clean(r.p_preterm)),
     a:int(clean(r.a)),l:int(clean(r.l)),anc_place:clean(r.anc_place),anc_first_ga:normGA(clean(r.anc_first_ga)),anc_visits_std:vis[0]?+vis[0]:null,anc_visits_total:vis[1]?+vis[1]:null,anc_quality:clean(r.anc_quality),
     special_anc:yn(r.special_anc),lab1:clean(r.lab1),lab2:clean(r.lab2),hct1:clean(r.hct1),hct2:clean(r.hct2),hct_lr:clean(r.hct_lr),mcv:clean(r.mcv),dcip:res(r.dcip),hiv:res(r.hiv),hbsag:res(r.hbsag),
@@ -421,13 +421,20 @@ function toRec(r){const[mode,per,orig]=splitLabor(clean(r.labor));const vis=(cle
   const i={hn:clean(r.inf_hn),name:(clean(r.inf_name)||'').replace(/^twin\s*[a-d]\s*/i,'').trim()||null,birth_time:normTime(r.birth_time instanceof Date?r.birth_time:clean(r.birth_time)),sex:sx?SX[String(sx).toLowerCase()]||sx:null,outcome:'มีชีพ',
     apgar1:ap[0]??null,apgar5:ap[1]??null,apgar10:ap[2]??null,bw:bw!=null&&bw>=200&&bw<=7000?bw:null,attendant:clean(r.attendant)?.replace(/^คุณ\s*/,'')||null};
   return[d,Object.entries(i).some(([k,v])=>v&&k!=='outcome')?i:null]}
+/* วันที่: ช่อง Date เป็นเลขวัน (1–31) หรือวันที่เต็ม 1/10/2026 · 2026-10-01 · 10/1/26 (เลือกส่วนที่ตรงกับเดือนของแท็บ) */
+function dayOf(v,ym){const t=String(v??'').trim();if(!t)return null;let y,m,d;
+  let p=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(p){y=+p[1];m=+p[2];d=+p[3]}
+  else if(p=t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/)){const a=+p[1],b=+p[2];y=+p[3];if(y<100)y+=2000;if(y>2400)y-=543;
+    if(ym&&b===ym[1])[d,m]=[a,b];else if(ym&&a===ym[1])[m,d]=[a,b];else[d,m]=[a,b]}
+  else if(/^\d{1,2}(\.0+)?$/.test(t)&&ym){d=+t;[y,m]=ym}else return null;
+  const x=new Date(y,m-1,d);return x.getMonth()===m-1&&d>=1?`${y}-${pad(m)}-${pad(d)}`:null}
 async function readXlsx(file){if(!file)return;if(!window.XLSX){toast('โหลดตัวอ่าน Excel ไม่สำเร็จ');return}$('#pv').textContent='กำลังอ่านไฟล์…';
-  try{const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});const sheets=[];
-    for(const name of wb.SheetNames){const ym=sheetYM(name);const a=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:null});const hi=a.slice(0,6).findIndex(r=>r.some(c=>key(c)==='hnแม่'));if(hi<0)continue;
+  try{const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:false});const sheets=[];
+    for(const name of wb.SheetNames){const ym=sheetYM(name);const a=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:false,defval:null});const hi=a.slice(0,6).findIndex(r=>r.some(c=>key(c)==='hnแม่'));if(hi<0)continue;
       const cols=mapHead(a[hi]);const items=[],errors=[];
       a.slice(hi+1).forEach((r,j)=>{const rec={};for(const[i,f]of Object.entries(cols))rec[f]=r[i];if(!Object.values(rec).some(v=>clean(v)))return;const[d,inf]=toRec(rec);
         if(!d.mother_hn&&!d.mother_name){if(inf&&items.length)items[items.length-1].infants.push(inf);return}
-        let day=rec.day,dd=null;if(day instanceof Date)dd=`${day.getFullYear()}-${pad(day.getMonth()+1)}-${pad(day.getDate())}`;else{const n=int(day);if(ym&&n>=1&&n<=31){const t=new Date(ym[0],ym[1]-1,n);if(t.getMonth()===ym[1]-1)dd=`${ym[0]}-${pad(ym[1])}-${pad(n)}`}}
+        const dd=dayOf(rec.day,ym);
         if(!dd){errors.push(`แถว ${hi+j+2}: อ่านวันที่ไม่ได้`);return}d.deliver_date=dd;items.push({...d,infants:inf?[inf]:[]})});sheets.push({name,items,errors})}
     preview=sheets;ioMsg='';showPreview()}catch(e){$('#pv').textContent='อ่านไฟล์ไม่ได้: '+e.message}}
 const isDup=(d,pool)=>pool.some(x=>x.mother_hn&&x.mother_hn===d.mother_hn&&Math.abs(new Date(x.deliver_date)-new Date(d.deliver_date))<=30*864e5);
